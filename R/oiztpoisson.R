@@ -413,7 +413,7 @@ oiztpoisson <- function(lambdaLink = c("log", "neglog"),
           "omega * (1 - exp(-lambda))",
           " + (1 - omega) * (lambda + lambda ^ 2) - mean ^ 2"
         ),
-        popSizeEst = "(1 + exp(-lambda)) ^ -1",
+        popSizeEst = "(1 - exp(-lambda)) ^ -1",
         meanTr     = "omega + (1 - omega) * lambda / (1 - exp(-lambda))",
         varianceTr = paste0(
           "omega + (1 - omega) * (lambda ^ 2 + lambda)",

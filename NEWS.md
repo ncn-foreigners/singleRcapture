@@ -10,6 +10,13 @@
     unaffected (the log-likelihood used the correct expression).
     A regression test for pmf normalization runs unconditionally in
     `inst/tinytest/test_fam_ztoinegbin.R`.
+-   `oiztpoisson()`: fixed a typo in the informational `popSizeEst`
+    string of `extraInfo` (`"(1 + exp(-lambda)) ^ -1"` ->
+    `"(1 - exp(-lambda)) ^ -1"`). The active `pointEst` was always
+    correct; only the printed expression was wrong.
+-   Updated `DESCRIPTION` to cite Boehning & Friedl (2024,
+    `doi:10.1111/insr.12570`) and corrected the same DOI in
+    `vignettes/bibliography.bib` (was the typo `10.1111/insr.12557`).
 
 # singleRcapture 1.1.0
 
