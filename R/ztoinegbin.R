@@ -97,8 +97,8 @@ ztoinegbin <- function(nSim = 1000, epsSim = 1e-8, eimStep = 6,
     lambda <- lambdaLink(eta[, 1], inverse = TRUE)
     alpha  <-  alphaLink(eta[, 2], inverse = TRUE)
     omega  <-  omegaLink(eta[, 3], inverse = TRUE)
-    
-    P0 <- (1 - omega) * (1 + alpha * lambda) ^ (-1 / alpha)
+
+    P0 <- (1 + alpha * lambda) ^ (-1 / alpha)
     res <- rep(0, NROW(eta))
     # 1 is the first possible y value for 0 truncated hurdle distribution
     # but here we compute the (1 - z) * psi function which takes 0 at y = 1
@@ -722,25 +722,21 @@ ztoinegbin <- function(nSim = 1000, epsSim = 1e-8, eimStep = 6,
   
   dFun <- function (x, eta, type = c("trunc", "nontrunc")) {
     if (missing(type)) type <- "trunc"
-    
+
     lambda <- lambdaLink(eta[, 1], inverse = TRUE)
     alpha  <-  alphaLink(eta[, 2], inverse = TRUE)
     omega  <-  omegaLink(eta[, 3], inverse = TRUE)
-    P0 <- (1 - omega) * (1 + alpha * lambda) ^ (-1 / alpha)
-    
+
     switch (type,
-      "trunc" = ifelse(x == 1, 
-        (omega + (1 - omega) * 
-        stats::dnbinom(x = 1, mu = lambda, size = 1 / alpha)) / (1 - (1 - omega) * P0), 
-        (1 - omega) * stats::dnbinom(x = x, mu = lambda, size = 1 / alpha) / (1 - (1 - omega) * P0)
-      ),
-      "nontrunc" = ifelse(x == 0, 
-        (1 - omega) * P0, 
-        ifelse(x == 1, 
-        omega + (1 - omega) * stats::dnbinom(x = 1, mu = lambda, size = 1 / alpha), 
-        (1 - omega) * stats::dnbinom(x = x, mu = lambda, size = 1 / alpha) / (1 - P0)
-        )
-      )
+      "trunc" = {
+        (omega * as.numeric(x == 1) +
+        (1 - omega) * stats::dnbinom(x = x, mu = lambda, size = 1 / alpha)) /
+        (1 - (1 - omega) * stats::dnbinom(x = 0, mu = lambda, size = 1 / alpha))
+      },
+      "nontrunc" = {
+        (1 - omega) * stats::dnbinom(x = x, mu = lambda, size = 1 / alpha) +
+        omega * as.numeric(x == 1)
+      }
     )
   }
   
@@ -748,13 +744,13 @@ ztoinegbin <- function(nSim = 1000, epsSim = 1e-8, eimStep = 6,
     lambda <- lambdaLink(eta[, 1], inverse = TRUE)
     alpha  <-  alphaLink(eta[, 2], inverse = TRUE)
     omega  <-  omegaLink(eta[, 3], inverse = TRUE)
-    P0 <- (1 - omega) * (1 + alpha * lambda) ^ (-1 / alpha)
-    
+
     CDF <- function(x) {
-      ifelse(x == Inf, 1, 
-      ifelse(x < 0, 0, 
-      ifelse(x < 1, (1 - omega) * P0, 
-      omega + (1 - omega) * 
+      ifelse(x == Inf, 1,
+      ifelse(x < 0, 0,
+      ifelse(x < 1,
+      (1 - omega) * stats::dnbinom(x = 0, mu = lambda, size = 1 / alpha),
+      omega + (1 - omega) *
       stats::pnbinom(q = x, mu = lambda, size = 1 / alpha))))
     }
     lb <- CDF(lower)

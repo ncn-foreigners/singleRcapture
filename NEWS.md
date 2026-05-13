@@ -1,7 +1,15 @@
 
 # singleRcapture development version
 
-
+-   `ztoinegbin()`: fixed the truncated-pmf normalizer. `densityFunction()`,
+    `simulate()`, and the IRLS helper `compExpectG1()` were using
+    `1 - (1 - omega)^2 * p_0_base` instead of `1 - (1 - omega) * p_0_base`
+    (Boehning & Friedl 2024, eq. 4), biasing reported probabilities,
+    simulated draws, and `marginalFreq()` / `G.test()` / `chi2.test()`
+    goodness-of-fit statistics. MLE coefficients and `popSizeEst()` were
+    unaffected (the log-likelihood used the correct expression).
+    A regression test for pmf normalization runs unconditionally in
+    `inst/tinytest/test_fam_ztoinegbin.R`.
 
 # singleRcapture 1.1.0
 
