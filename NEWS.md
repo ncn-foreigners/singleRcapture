@@ -1,6 +1,15 @@
 
 # singleRcapture development version
 
+-   `chao()` and `oichao()` gain an opt-in `bias_correction` argument
+    implementing the small-sample bias-corrected (sparse-data) estimators
+    of Böhning, Kaskasamkul and van der Heijden (2019,
+    `doi:10.1007/s00184-018-0689-5`). For `chao()`, the point estimate
+    uses eq. (15) and the variance uses the eq. (20) analogue for counts
+    {1, 2}; for `oichao()`, the point estimate uses eq. (16) and the
+    variance uses eq. (20). The default `bias_correction = FALSE` preserves
+    all existing numerical behaviour exactly. Supported for intercept-only
+    (homogeneous) models only; an informative error is raised otherwise.
 -   `ztoinegbin()`: fixed the truncated-pmf normalizer. `densityFunction()`,
     `simulate()`, and the IRLS helper `compExpectG1()` were using
     `1 - (1 - omega)^2 * p_0_base` instead of `1 - (1 - omega) * p_0_base`

@@ -30,7 +30,7 @@
 \alias{ztpoisson}
 \title{Family functions in singleRcapture package}
 \usage{
-chao(lambdaLink = "loghalf", ...)
+chao(lambdaLink = "loghalf", bias_correction = FALSE, ...)
 
 Hurdleztgeom(
   lambdaLink = c("log", "neglog"),
@@ -54,7 +54,7 @@ Hurdleztpoisson(
   ...
 )
 
-oichao(lambdaLink = "logthird", ...)
+oichao(lambdaLink = "logthird", bias_correction = FALSE, ...)
 
 oiztgeom(
   lambdaLink = c("log", "neglog"),
@@ -156,6 +156,36 @@ by default except for rare-count Poisson models such as
 \code{zelterman()} and \code{chao()} where only
 \mjseqn{\ln\left(\frac{x}{2}\right)} is possible and \code{oichao()}
 where only \mjseqn{\ln\left(\frac{x}{3}\right)} is possible.}
+
+\item{bias_correction}{logical; if \code{FALSE} (default) the standard
+(conventional) estimator is used. If \code{TRUE}, the small-sample
+bias-corrected (sparse-data) estimator of Böhning, Kaskasamkul and van der
+Heijden (2019) is used instead. For \code{chao()}, the point estimate
+implements eq. (15) of that paper (Poisson form):
+\mjsdeqn{\hat{N} = n + \frac{f_1(f_1-1)}{2(f_2+1)}}
+and the variance is the eq. (20) analogue for counts \mjseqn{\{1,2\}}:
+\mjsdeqn{\hat{V} = \hat{f}_{0,b}^{2}
+  \frac{1 + (f_1+2f_2)^{2}/((f_1+1)(f_2+1))}{f_1+f_2}}
+where \mjseqn{\hat{f}_{0,b}} is the bias-corrected hidden count.
+For \code{oichao()}, the point estimate implements eq. (16) (Poisson form):
+\mjsdeqn{\hat{N} = n + \frac{2}{9}\cdot
+  \frac{f_2(f_2-1)(f_2-2)}{(f_3+1)(f_3+2)}}
+and the variance implements eq. (20):
+\mjsdeqn{\hat{V} = \hat{f}_{0,b}^{2}
+  \frac{1 + (2f_2+3f_3)^{2}/((f_2+1)(f_3+1))}{f_2+f_3}}
+Here \mjseqn{f_k = \sum_i w_i I(y_i = k)} are the weighted frequency counts
+and \mjseqn{n = \sum_i w_i} is the weighted observed sample size.
+The incremented denominators \mjseqn{(f_2+1)} and \mjseqn{(f_3+1)(f_3+2)}
+ensure the estimator remains finite even when \mjseqn{f_2 = 0} (for
+\code{chao()}) or \mjseqn{f_3 = 0} (for \code{oichao()}), where the
+conventional estimators diverge.
+\strong{Supported only for intercept-only (homogeneous) models.} An
+informative error is raised if covariates or offsets are present; use
+\code{bias_correction = FALSE} in that case.
+The \code{FALSE} default preserves all existing numerical behaviour
+exactly. See Böhning, Kaskasamkul and van der Heijden (2019,
+\doi{10.1007/s00184-018-0689-5}) and Chao (1989,
+Biometrics 45:427--438).}
 
 \item{...}{Additional arguments, not used for now.}
 
@@ -424,6 +454,16 @@ and population size estimator:
 \hat{N}=N_{obs}+\sum_{k=1}^{\boldsymbol{f}_{2}+\boldsymbol{f}_{3}}
 \frac{1}{\frac{\lambda_{k}^{2}}{2}+ \frac{\lambda_{k}^{3}}{6}}
 }
+}
+\references{
+Böhning D., Kaskasamkul P., van der Heijden P.G.M. (2019).
+A modification of Chao's lower bound estimator in the case of one-inflation.
+\emph{Metrika}, 81(1), 1--18.
+\doi{10.1007/s00184-018-0689-5}
+
+Chao A. (1989).
+Estimating population size for sparse data in capture-recapture experiments.
+\emph{Biometrics}, 45, 427--438.
 }
 \seealso{
 \code{\link[=estimatePopsize]{estimatePopsize()}}
