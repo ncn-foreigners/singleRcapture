@@ -3,8 +3,10 @@
 #' @importFrom stats dbinom
 #' @export
 oichao <- function(lambdaLink = "logthird",
+                   bias_correction = FALSE,
                    ...) {
   if (missing(lambdaLink)) lambdaLink <- "logthird"
+  stopifnot(is.logical(bias_correction), length(bias_correction) == 1, !is.na(bias_correction))
   
   links <- list()
   attr(links, "linkNames") <- c(lambdaLink)
@@ -166,6 +168,31 @@ oichao <- function(lambdaLink = "logthird",
   }
   
   pointEst <- function(pw, eta, contr = FALSE, y, ...) {
+    if (isTRUE(bias_correction)) {
+      # Bias-corrected oichao estimator (eq. 16, Poisson form)
+      # Constant: 2/9 = a0 * a3^2 / a2^3 (Poisson: a0=1, a3=1/6, a2=1/2)
+      is_intercept_only <- all(
+        abs(eta[, 1] - eta[1, 1]) < 1e-8 * (1 + abs(eta[1, 1]))
+      )
+      if (!is_intercept_only) {
+        stop(
+          "bias_correction = TRUE is only supported for intercept-only (homogeneous) models. ",
+          "The fitted model has a non-constant linear predictor (covariates and/or offset). ",
+          "Either remove covariates/offset or use bias_correction = FALSE."
+        )
+      }
+      n  <- sum(pw)
+      f2 <- sum(pw[y == 2])   # weight-aware doubletons
+      f3 <- sum(pw[y == 3])   # weight-aware tripletons
+      num  <- f2 * (f2 - 1) * (f2 - 2)                     # falling factorial; may be <= 0 when f2 < 3
+      f0_b <- (2 / 9) * num / ((f3 + 1) * (f3 + 2))        # eq. 16 Poisson hidden count
+      N <- n + f0_b
+      if (contr) {
+        return(pw * (N / sum(pw)))
+      }
+      return(N)
+    }
+    # ---- existing conventional code, untouched ----
     lambda <- lambdaLink(eta, inverse = TRUE)
     N <- ((1 + (y %in% 2:3) / ((lambda ^ 2) / 2 + (lambda ^ 3) / 6)) * pw)
     if (!contr) {
@@ -173,22 +200,44 @@ oichao <- function(lambdaLink = "logthird",
     }
     N
   }
-  
+
   popVar <- function(pw, eta, cov, Xvlm, y, ...) {
+    if (isTRUE(bias_correction)) {
+      # Bias-corrected oichao variance (eq. 20, Poisson form)
+      # Constant: 2/9 = a0 * a3^2 / a2^3 (Poisson)
+      is_intercept_only <- all(
+        abs(eta[, 1] - eta[1, 1]) < 1e-8 * (1 + abs(eta[1, 1]))
+      ) && NCOL(Xvlm) == 1L
+      if (!is_intercept_only) {
+        stop(
+          "bias_correction = TRUE is only supported for intercept-only (homogeneous) models. ",
+          "The fitted model has a non-constant linear predictor (covariates and/or offset). ",
+          "Either remove covariates/offset or use bias_correction = FALSE."
+        )
+      }
+      n  <- sum(pw)
+      f2 <- sum(pw[y == 2])   # weight-aware doubletons
+      f3 <- sum(pw[y == 3])   # weight-aware tripletons
+      num  <- f2 * (f2 - 1) * (f2 - 2)                     # falling factorial; may be <= 0 when f2 < 3
+      f0_b <- (2 / 9) * num / ((f3 + 1) * (f3 + 2))        # eq. 16 Poisson hidden count
+      V <- f0_b ^ 2 * (1 + (2 * f2 + 3 * f3) ^ 2 / ((f2 + 1) * (f3 + 1))) / (f2 + f3)
+      return(V)
+    }
+    # ---- existing conventional code, untouched ----
     iddx <- y %in% 2:3
     lambda <- lambdaLink(eta, inverse = TRUE)
     Xvlm <- as.matrix(Xvlm)
     prob <- (lambda ^ 2) * exp(-lambda) / 2 + (lambda ^ 3) * exp(-lambda) / 6
-    
+
     f1 <- t((-lambdaLink(eta[, 1], inverse = TRUE, deriv = 1) * pw *
       as.numeric((lambda + lambda ^ 2 / 2) /
         (((lambda ^ 2) / 2 + (lambda ^ 3) / 6) ^ 2)))[iddx] %*%
       Xvlm[iddx, , drop = FALSE])
-    
+
     f1 <- t(f1) %*% as.matrix(cov) %*% f1
-    
+
     f2 <- sum((pw * (1 - prob) * ((1 + exp(-lambda) / prob) ^ 2))[iddx])
-    
+
     f1 + f2
   }
   

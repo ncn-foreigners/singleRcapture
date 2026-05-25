@@ -2,8 +2,10 @@
 #' @importFrom stats dbinom
 #' @export
 chao <- function(lambdaLink = "loghalf",
+                 bias_correction = FALSE,
                  ...) {
   if (missing(lambdaLink)) lambdaLink <- "loghalf"
+  stopifnot(is.logical(bias_correction), length(bias_correction) == 1, !is.na(bias_correction))
   
   links <- list()
   attr(links, "linkNames") <- c(lambdaLink)
@@ -149,6 +151,30 @@ chao <- function(lambdaLink = "loghalf",
   }
 
   pointEst <- function (pw, eta, contr = FALSE, y, ...) {
+    if (isTRUE(bias_correction)) {
+      # Bias-corrected Chao estimator (eq. 15, Poisson form)
+      # Constant: 0.5 = a0 * a2 / a1^2 (Poisson: a0=1, a1=1, a2=1/2)
+      is_intercept_only <- all(
+        abs(eta[, 1] - eta[1, 1]) < 1e-8 * (1 + abs(eta[1, 1]))
+      )
+      if (!is_intercept_only) {
+        stop(
+          "bias_correction = TRUE is only supported for intercept-only (homogeneous) models. ",
+          "The fitted model has a non-constant linear predictor (covariates and/or offset). ",
+          "Either remove covariates/offset or use bias_correction = FALSE."
+        )
+      }
+      n  <- sum(pw)
+      f1 <- sum(pw[y == 1])   # weight-aware singletons
+      f2 <- sum(pw[y == 2])   # weight-aware doubletons
+      f0_b <- 0.5 * f1 * (f1 - 1) / (f2 + 1)   # eq. 15 Poisson hidden count
+      N <- n + f0_b
+      if (contr) {
+        return(pw * (N / sum(pw)))
+      }
+      return(N)
+    }
+    # ---- existing conventional code, untouched ----
     lambda <- lambdaLink(eta, inverse = TRUE)
     N <- ((1 + (y %in% 1:2) / (lambda + (lambda ^ 2) / 2)) * pw)
     if(!contr) {
@@ -158,14 +184,35 @@ chao <- function(lambdaLink = "loghalf",
   }
 
   popVar <- function (pw, eta, cov, Xvlm, y, ...) {
+    if (isTRUE(bias_correction)) {
+      # Bias-corrected Chao variance (eq. 20 analogue for counts {1,2})
+      # Constant: 0.5 = a0 * a2 / a1^2 (Poisson)
+      is_intercept_only <- all(
+        abs(eta[, 1] - eta[1, 1]) < 1e-8 * (1 + abs(eta[1, 1]))
+      ) && NCOL(Xvlm) == 1L
+      if (!is_intercept_only) {
+        stop(
+          "bias_correction = TRUE is only supported for intercept-only (homogeneous) models. ",
+          "The fitted model has a non-constant linear predictor (covariates and/or offset). ",
+          "Either remove covariates/offset or use bias_correction = FALSE."
+        )
+      }
+      n  <- sum(pw)
+      f1 <- sum(pw[y == 1])   # weight-aware singletons
+      f2 <- sum(pw[y == 2])   # weight-aware doubletons
+      f0_b <- 0.5 * f1 * (f1 - 1) / (f2 + 1)   # eq. 15 Poisson hidden count
+      V <- f0_b ^ 2 * (1 + (f1 + 2 * f2) ^ 2 / ((f1 + 1) * (f2 + 1))) / (f1 + f2)
+      return(V)
+    }
+    # ---- existing conventional code, untouched ----
     iddx <- y %in% 1:2
     lambda <- lambdaLink(eta, inverse = TRUE)
     Xvlm <- as.matrix(Xvlm)
     prob <- lambda * exp(-lambda) + (lambda ^ 2) * exp(-lambda) / 2
 
-    f1 <- t((-lambdaLink(eta[,1], inverse = TRUE, deriv = 1) * pw * 
+    f1 <- t((-lambdaLink(eta[,1], inverse = TRUE, deriv = 1) * pw *
       as.numeric((lambda+1)/(lambda^2/2+lambda)^2))[iddx] %*% Xvlm[iddx, , drop = FALSE])
-    
+
     f1 <- t(f1) %*% as.matrix(cov) %*% f1
 
     f2 <- sum((pw * (1 - prob) * ((1 + exp(-lambda) / prob) ^ 2))[iddx])

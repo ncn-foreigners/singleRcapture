@@ -233,3 +233,116 @@ expect_true(
 )
 
 expect_error(oichao(lambdaLink = "log"), pattern = "logthird")
+
+# ---- bias_correction = TRUE tests ----
+
+# Argument validation: bias_correction must be logical length-1 non-NA
+expect_error(oichao(bias_correction = "yes"))
+expect_error(oichao(bias_correction = NA))
+expect_error(oichao(bias_correction = c(TRUE, FALSE)))
+
+# Construct intercept-only data: 95 doubletons, 32 tripletons (n=127)
+# eq. 16: num = 95*94*93 = 830910; f0_b = (2/9)*830910/(33*34) ≈ 164.486
+# N ≈ 291.486
+# eq. 20: V = f0_b^2*(1+(2*95+3*32)^2/((96)*(33)))/(95+32) ≈ 5713.5
+oichao_bc_data_std <- data.frame(y = c(rep(2L, 95), rep(3L, 32)))
+expect_silent(
+  fit_oichao_bc_std <- estimatePopsize(
+    formula = y ~ 1,
+    model = oichao(bias_correction = TRUE),
+    data = oichao_bc_data_std,
+    controlMethod = controlMethod(silent = TRUE)
+  )
+)
+num_std <- 95 * 94 * 93
+f0b_std <- (2 / 9) * num_std / (33 * 34)
+expect_equivalent(
+  fit_oichao_bc_std$populationSize$pointEstimate,
+  127 + f0b_std,
+  tolerance = 1e-5
+)
+
+# Variance
+pop_oichao_bc_std <- popSizeEst(fit_oichao_bc_std)
+V_oichao_std <- f0b_std ^ 2 * (1 + (2 * 95 + 3 * 32) ^ 2 / (96 * 33)) / (95 + 32)
+expect_equivalent(
+  pop_oichao_bc_std$variance,
+  V_oichao_std,
+  tolerance = 0.1
+)
+
+# contr = TRUE: sum of contributions equals N
+oichao_bc_fam <- oichao(bias_correction = TRUE)
+eta_oibc <- matrix(
+  rep(oichao_bc_fam$links[[1]](1.0), nrow(oichao_bc_data_std)), ncol = 1
+)
+pw_oibc  <- rep(1, nrow(oichao_bc_data_std))
+N_oibc_scalar <- oichao_bc_fam$pointEst(pw_oibc, eta_oibc, contr = FALSE, y = oichao_bc_data_std$y)
+contr_oibc     <- oichao_bc_fam$pointEst(pw_oibc, eta_oibc, contr = TRUE,  y = oichao_bc_data_std$y)
+expect_equal(sum(contr_oibc), N_oibc_scalar, tolerance = 1e-10)
+expect_equal(length(contr_oibc), nrow(oichao_bc_data_std))
+
+# Edge case D: f3 = 0 — denominator (f3+1)(f3+2)=2 keeps result finite
+# f2=20, f3=0, n=20 => num=20*19*18=6840; f0_b=(2/9)*6840/2=760 => N=780
+oichao_bc_data_f3zero <- data.frame(y = rep(2L, 20))
+expect_silent(
+  fit_oichao_bc_f3zero <- estimatePopsize(
+    formula = y ~ 1,
+    model = oichao(bias_correction = TRUE),
+    data = oichao_bc_data_f3zero,
+    controlMethod = controlMethod(silent = TRUE)
+  )
+)
+expect_equivalent(
+  fit_oichao_bc_f3zero$populationSize$pointEstimate,
+  780,
+  tolerance = 1e-6
+)
+expect_true(is.finite(fit_oichao_bc_f3zero$populationSize$pointEstimate))
+pop_f3zero <- popSizeEst(fit_oichao_bc_f3zero)
+expect_true(is.finite(pop_f3zero$variance))
+expect_true(pop_f3zero$variance > 0)
+
+# Degenerate case E: f2=2, f3=1 => num=2*1*0=0 => f0_b=0 => N=n=3, no error, no stop
+oichao_bc_data_degen <- data.frame(y = c(2L, 2L, 3L))
+expect_silent(
+  fit_oichao_bc_degen <- estimatePopsize(
+    formula = y ~ 1,
+    model = oichao(bias_correction = TRUE),
+    data = oichao_bc_data_degen,
+    controlMethod = controlMethod(silent = TRUE)
+  )
+)
+expect_equivalent(
+  fit_oichao_bc_degen$populationSize$pointEstimate,
+  3,
+  tolerance = 1e-6
+)
+
+# Covariate model must error with "intercept-only" message
+set.seed(42)
+oichao_bc_cov_data <- data.frame(
+  y = c(rep(2L, 40), rep(3L, 20)),
+  x = rnorm(60)
+)
+expect_error(
+  estimatePopsize(
+    formula = y ~ x,
+    model = oichao(bias_correction = TRUE),
+    data = oichao_bc_cov_data,
+    controlMethod = controlMethod(silent = TRUE)
+  ),
+  pattern = "intercept-only"
+)
+
+# bias_correction = FALSE (default) is byte-for-byte unchanged:
+# result must exactly match oichao() with no argument
+oichao_default_fam <- oichao()
+oichao_false_fam   <- oichao(bias_correction = FALSE)
+eta_oicompat <- matrix(oichao_default_fam$links[[1]](1.7))
+pw_oicompat  <- rep(1, 12)
+y_oicompat   <- c(2L, 3L, 2L, 3L, 2L, 2L, 3L, 2L, 3L, 2L, 2L, 3L)
+expect_equal(
+  oichao_default_fam$pointEst(pw_oicompat, matrix(rep(eta_oicompat, 12), ncol = 1), contr = FALSE, y = y_oicompat),
+  oichao_false_fam$pointEst(pw_oicompat,   matrix(rep(eta_oicompat, 12), ncol = 1), contr = FALSE, y = y_oicompat)
+)
