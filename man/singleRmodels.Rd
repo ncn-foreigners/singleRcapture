@@ -160,8 +160,10 @@ where only \mjseqn{\ln\left(\frac{x}{3}\right)} is possible.}
 \item{bias_correction}{logical; if \code{FALSE} (default) the standard
 (conventional) estimator is used. If \code{TRUE}, the small-sample
 bias-corrected (sparse-data) estimator of Böhning, Kaskasamkul and van der
-Heijden (2019) is used instead. For \code{chao()}, the point estimate
-implements eq. (15) of that paper (Poisson form):
+Heijden (2019) is used instead.
+
+\emph{Intercept-only (homogeneous) models.} For \code{chao()}, the point
+estimate implements eq. (15) of that paper (Poisson form):
 \mjsdeqn{\hat{N} = n + \frac{f_1(f_1-1)}{2(f_2+1)}}
 and the variance is the eq. (20) analogue for counts \mjseqn{\{1,2\}}:
 \mjsdeqn{\hat{V} = \hat{f}_{0,b}^{2}
@@ -179,12 +181,63 @@ The incremented denominators \mjseqn{(f_2+1)} and \mjseqn{(f_3+1)(f_3+2)}
 ensure the estimator remains finite even when \mjseqn{f_2 = 0} (for
 \code{chao()}) or \mjseqn{f_3 = 0} (for \code{oichao()}), where the
 conventional estimators diverge.
-\strong{Supported only for intercept-only (homogeneous) models.} An
-informative error is raised if covariates or offsets are present; use
-\code{bias_correction = FALSE} in that case.
+
+\emph{Covariate (regression) models.} When covariates and/or an offset are
+present, \code{bias_correction = TRUE} computes the
+\emph{calibrated bias-adjusted} estimator, following the generalized Chao
+construction of Böhning, Vidal-Diez, Lerdsuwansri, Viwatwongkasem and
+Arnold (2013). For \code{chao()} (Poisson form):
+\mjsdeqn{
+  \hat{N} = n + B_{12} \sum_{i:\, y_i \in \{1,2\}}
+    \frac{1}{\hat{\lambda}_i + \hat{\lambda}_i^2/2},
+  \quad
+  B_{12} = \frac{f_1 - 1}{f_1} \cdot \frac{f_2}{f_2 + 1}
+}
+For \code{oichao()}:
+\mjsdeqn{
+  \hat{N} = n + B_{23} \sum_{i:\, y_i \in \{2,3\}}
+    \frac{1}{\hat{\lambda}_i^2/2 + \hat{\lambda}_i^3/6},
+  \quad
+  B_{23} = \frac{(f_2-1)(f_2-2)}{f_2^2} \cdot
+    \frac{f_3^2}{(f_3+1)(f_3+2)}
+}
+The variance uses a law-of-total-variance approximation:
+\mjsdeqn{
+  \hat{V} \approx B^2
+    \Bigl(\textstyle\sum_i \nabla_{\boldsymbol{\beta}} h(\hat{\lambda}_i)\Bigr)^{\!\top}
+    \widehat{\mathrm{Cov}}(\hat{\boldsymbol{\beta}})
+    \Bigl(\textstyle\sum_i \nabla_{\boldsymbol{\beta}} h(\hat{\lambda}_i)\Bigr)
+  + \sum_{i \in S} w_i (1 - \hat{p}_i)(1 + B\, h(\hat{\lambda}_i))^2
+}
+where \mjseqn{h(\lambda) = 1/g(\lambda)},
+\mjseqn{g(\lambda) = \lambda + \lambda^2/2} for \code{chao()} and
+\mjseqn{g(\lambda) = \lambda^2/2 + \lambda^3/6} for \code{oichao()},
+\mjseqn{\hat{p}_i = e^{-\hat{\lambda}_i} g(\hat{\lambda}_i)} is the
+probability of falling in the relevant support, and \mjseqn{S} is the
+set of observed units in that support.
+
+\strong{Honest-framing note.} The calibration factor \mjseqn{B} forces
+\emph{exact} agreement with the intercept-only bias-corrected estimator
+\emph{only} when the fitted model is intercept-only (i.e.\ all
+\mjseqn{\hat{\lambda}_i} are identical). In general covariate models,
+\code{bias_correction = TRUE} is a \emph{calibration}, not an exact
+finite-sample bias correction for heterogeneous covariate-weighted sums:
+the calibrated estimator reduces the bias relative to the conventional
+regression Chao estimator, but does not eliminate it. When samples are
+small, it is advisable to report the uncalibrated estimator
+(\code{bias_correction = FALSE}) alongside.
+
+At sparse covariate counts (\mjseqn{f_2 = 0} for \code{chao()};
+\mjseqn{f_3 = 0} for \code{oichao()}), the rare-count logistic model is
+degenerate or separated; the calibrated contribution is not identified and
+is set to 0 (so \mjseqn{\hat{N} = n}) with a \code{warning()}. Penalized
+(Firth) fits are not provided; use \code{bias_correction = FALSE} in this
+case.
+
 The \code{FALSE} default preserves all existing numerical behaviour
 exactly. See Böhning, Kaskasamkul and van der Heijden (2019,
-\doi{10.1007/s00184-018-0689-5}) and Chao (1989,
+\doi{10.1007/s00184-018-0689-5}), Böhning, Vidal-Diez, Lerdsuwansri,
+Viwatwongkasem and Arnold (2013, Biometrics 69:1033--1042), and Chao (1989,
 Biometrics 45:427--438).}
 
 \item{...}{Additional arguments, not used for now.}
@@ -460,6 +513,11 @@ Böhning D., Kaskasamkul P., van der Heijden P.G.M. (2019).
 A modification of Chao's lower bound estimator in the case of one-inflation.
 \emph{Metrika}, 81(1), 1--18.
 \doi{10.1007/s00184-018-0689-5}
+
+Böhning D., Vidal-Diez A., Lerdsuwansri R., Viwatwongkasem C., Arnold M. (2013).
+A generalization of Chao's estimator for covariate information.
+\emph{Biometrics}, 69, 1033--1042.
+\doi{10.1111/biom.12082}
 
 Chao A. (1989).
 Estimating population size for sparse data in capture-recapture experiments.

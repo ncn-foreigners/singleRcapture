@@ -1,6 +1,22 @@
 
 # singleRcapture development version
 
+-   `chao()` and `oichao()` with `bias_correction = TRUE` now support
+    covariate (regression) models via the *calibrated bias-adjusted*
+    estimator of Böhning, Vidal-Diez, Lerdsuwansri, Viwatwongkasem and
+    Arnold (2013, `doi:10.1111/biom.12082`). The calibrated estimator
+    takes the form `N = n + B * S` where `S` is the conventional
+    Horvitz--Thompson hidden-count sum and `B` is a weighted-frequency
+    calibration factor (`B12` for `chao()`, `B23` for `oichao()`).
+    Under homogeneity (intercept-only model), the calibrated estimator
+    reduces exactly to the intercept-only bias-corrected value; in
+    general covariate models it is a *calibration*, not an exact
+    finite-sample bias correction for heterogeneous covariate-weighted
+    sums. At sparse covariate counts (`f2 = 0` for `chao()` or
+    `f3 = 0` for `oichao()`), the rare-count logistic model is
+    degenerate or separated; the calibrated contribution is set to 0
+    (so `N = n`) with a warning. The previous intercept-only restriction
+    (which raised an error for covariate models) is lifted.
 -   `chao()` and `oichao()` gain an opt-in `bias_correction` argument
     implementing the small-sample bias-corrected (sparse-data) estimators
     of Böhning, Kaskasamkul and van der Heijden (2019,
@@ -8,8 +24,7 @@
     uses eq. (15) and the variance uses the eq. (20) analogue for counts
     {1, 2}; for `oichao()`, the point estimate uses eq. (16) and the
     variance uses eq. (20). The default `bias_correction = FALSE` preserves
-    all existing numerical behaviour exactly. Supported for intercept-only
-    (homogeneous) models only; an informative error is raised otherwise.
+    all existing numerical behaviour exactly.
 -   `ztoinegbin()`: fixed the truncated-pmf normalizer. `densityFunction()`,
     `simulate()`, and the IRLS helper `compExpectG1()` were using
     `1 - (1 - omega)^2 * p_0_base` instead of `1 - (1 - omega) * p_0_base`
