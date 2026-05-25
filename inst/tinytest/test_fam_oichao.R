@@ -319,21 +319,84 @@ expect_equivalent(
   tolerance = 1e-6
 )
 
-# Covariate model must error with "intercept-only" message
+# Covariate model now SUCCEEDS (calibrated bias-adjusted estimator)
 set.seed(42)
 oichao_bc_cov_data <- data.frame(
   y = c(rep(2L, 40), rep(3L, 20)),
   x = rnorm(60)
 )
-expect_error(
-  estimatePopsize(
+expect_silent(
+  fit_oichao_bc_cov <- estimatePopsize(
     formula = y ~ x,
     model = oichao(bias_correction = TRUE),
     data = oichao_bc_cov_data,
     controlMethod = controlMethod(silent = TRUE)
-  ),
-  pattern = "intercept-only"
+  )
 )
+expect_true(is.finite(fit_oichao_bc_cov$populationSize$pointEstimate))
+pop_oichao_bc_cov <- popSizeEst(fit_oichao_bc_cov)
+expect_true(is.finite(pop_oichao_bc_cov$variance))
+expect_true(pop_oichao_bc_cov$variance > 0)
+
+# Calibration identity: pointEstimate == n + B23 * S (tol 1e-6)
+fit_oichao_bc_cov_conv <- estimatePopsize(
+  formula = y ~ x,
+  model = oichao(bias_correction = FALSE),
+  data = oichao_bc_cov_data,
+  controlMethod = controlMethod(silent = TRUE)
+)
+n_oicov  <- nrow(oichao_bc_cov_data)
+f2_oicov <- sum(oichao_bc_cov_data$y == 2)
+f3_oicov <- sum(oichao_bc_cov_data$y == 3)
+B23_oicov <- (f2_oicov - 1) * (f2_oicov - 2) / f2_oicov ^ 2 *
+             (f3_oicov ^ 2 / ((f3_oicov + 1) * (f3_oicov + 2)))
+S_oicov <- fit_oichao_bc_cov_conv$populationSize$pointEstimate - n_oicov
+expect_equivalent(
+  fit_oichao_bc_cov$populationSize$pointEstimate,
+  n_oicov + B23_oicov * S_oicov,
+  tolerance = 1e-6
+)
+
+# Homogeneity invariant: when eta is constant (all rows equal), pointEst routes to the
+# intercept-only sub-branch and returns the same value as the f-count formula.
+oichao_bc_fam2 <- oichao(bias_correction = TRUE)
+y_hom_oi  <- c(rep(2L, 95), rep(3L, 32))
+pw_hom_oi <- rep(1, 127)
+# All eta equal => intercept-only path => same as f-count formula (eq.16)
+eta_hom_oi <- matrix(rep(oichao_bc_fam2$links[[1]](1.0), 127), ncol = 1)
+N_hom_oi <- oichao_bc_fam2$pointEst(pw_hom_oi, eta_hom_oi, contr = FALSE, y = y_hom_oi)
+num_hom  <- 95 * 94 * 93
+f0_b_hom_oi <- (2 / 9) * num_hom / (33 * 34)
+expect_equal(N_hom_oi, 127 + f0_b_hom_oi, tolerance = 1e-6)
+
+# contr = TRUE in covariate branch: sum of contributions equals N
+oichao_bc_cov2_fam <- oichao(bias_correction = TRUE)
+eta_oicov2 <- matrix(
+  oichao_bc_cov2_fam$links[[1]](
+    c(rep(0.8, 40), rep(1.5, 20))
+  ),
+  ncol = 1
+)
+pw_oicov2  <- rep(1, 60)
+y_oicov2   <- c(rep(2L, 40), rep(3L, 20))
+N_oicov2_scalar <- oichao_bc_cov2_fam$pointEst(pw_oicov2, eta_oicov2, contr = FALSE, y = y_oicov2)
+contr_oicov2    <- oichao_bc_cov2_fam$pointEst(pw_oicov2, eta_oicov2, contr = TRUE,  y = y_oicov2)
+expect_equal(sum(contr_oicov2), N_oicov2_scalar, tolerance = 1e-10)
+expect_equal(length(contr_oicov2), 60L)
+
+# Separation: f3==0 in covariate branch => warning, N=n (hidden count 0), finite variance
+# Direct family call forces the covariate branch (non-constant eta) with no tripletons.
+oichao_bc_sep_fam <- oichao(bias_correction = TRUE)
+y_sep_oi   <- c(rep(2L, 20))
+pw_sep_oi  <- rep(1, 20)
+# Non-constant eta => covariate branch; f3=0 => separation warning
+eta_sep_oi <- matrix(oichao_bc_sep_fam$links[[1]](seq(0.5, 2.0, length.out = 20)), ncol = 1)
+expect_warning(
+  N_sep_oi <- oichao_bc_sep_fam$pointEst(pw_sep_oi, eta_sep_oi, contr = FALSE, y = y_sep_oi),
+  pattern = "degenerate or separated"
+)
+expect_true(is.finite(N_sep_oi))
+expect_equal(N_sep_oi, 20, tolerance = 1e-10)
 
 # bias_correction = FALSE (default) is byte-for-byte unchanged:
 # result must exactly match oichao() with no argument

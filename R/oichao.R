@@ -174,23 +174,49 @@ oichao <- function(lambdaLink = "logthird",
       is_intercept_only <- all(
         abs(eta[, 1] - eta[1, 1]) < 1e-8 * (1 + abs(eta[1, 1]))
       )
-      if (!is_intercept_only) {
-        stop(
-          "bias_correction = TRUE is only supported for intercept-only (homogeneous) models. ",
-          "The fitted model has a non-constant linear predictor (covariates and/or offset). ",
-          "Either remove covariates/offset or use bias_correction = FALSE."
-        )
+      if (is_intercept_only) {
+        n  <- sum(pw)
+        f2 <- sum(pw[y == 2])   # weight-aware doubletons
+        f3 <- sum(pw[y == 3])   # weight-aware tripletons
+        num  <- f2 * (f2 - 1) * (f2 - 2)                     # falling factorial; may be <= 0 when f2 < 3
+        f0_b <- (2 / 9) * num / ((f3 + 1) * (f3 + 2))        # eq. 16 Poisson hidden count
+        N <- n + f0_b
+        if (contr) {
+          return(pw * (N / sum(pw)))
+        }
+        return(N)
+      } else {
+        # ---- calibrated covariate branch ----
+        # N = n + B23 * S, where S = sum_i pw_i * I(y_i in {2,3}) / g(lambda_i)
+        # g(lambda) = lambda^2/2 + lambda^3/6  (oichao support {2,3})
+        # B23 = (f2-1)(f2-2)/f2^2 * f3^2/((f3+1)(f3+2))  (weight-aware f-counts)
+        n  <- sum(pw)
+        f2 <- sum(pw[y == 2])
+        f3 <- sum(pw[y == 3])
+        B23 <- (f2 - 1) * (f2 - 2) / f2 ^ 2 * (f3 ^ 2 / ((f3 + 1) * (f3 + 2)))
+        lambda <- lambdaLink(eta, inverse = TRUE)
+        g_lam  <- lambda ^ 2 / 2 + lambda ^ 3 / 6
+        S      <- sum(pw * (y %in% 2:3) / g_lam)
+        f0_cal <- B23 * S
+        # Separation / degeneracy guard: f3==0 => B23=0 but S may blow up
+        if (f3 == 0 || !is.finite(f0_cal)) {
+          warning(
+            "bias_correction = TRUE with covariates: the rare-count ({2,3}) ",
+            "logistic model is degenerate or separated (no tripletons in support); ",
+            "the calibrated hidden-count contribution is not identified and is set to 0. ",
+            "Consider bias_correction = FALSE or a penalized/Firth fit (not provided)."
+          )
+          f0_cal <- 0
+        }
+        N <- n + f0_cal
+        if (contr) {
+          # per-unit calibrated split: contr_i = pw_i + B23 * (conv_contr_i - pw_i)
+          # conv_contr_i = pw_i * (1 + I(y_i in {2,3}) / g(lambda_i))
+          contr_conv <- pw * (1 + (y %in% 2:3) / g_lam)
+          return(pw + B23 * (contr_conv - pw))
+        }
+        return(N)
       }
-      n  <- sum(pw)
-      f2 <- sum(pw[y == 2])   # weight-aware doubletons
-      f3 <- sum(pw[y == 3])   # weight-aware tripletons
-      num  <- f2 * (f2 - 1) * (f2 - 2)                     # falling factorial; may be <= 0 when f2 < 3
-      f0_b <- (2 / 9) * num / ((f3 + 1) * (f3 + 2))        # eq. 16 Poisson hidden count
-      N <- n + f0_b
-      if (contr) {
-        return(pw * (N / sum(pw)))
-      }
-      return(N)
     }
     # ---- existing conventional code, untouched ----
     lambda <- lambdaLink(eta, inverse = TRUE)
@@ -208,20 +234,50 @@ oichao <- function(lambdaLink = "logthird",
       is_intercept_only <- all(
         abs(eta[, 1] - eta[1, 1]) < 1e-8 * (1 + abs(eta[1, 1]))
       ) && NCOL(Xvlm) == 1L
-      if (!is_intercept_only) {
-        stop(
-          "bias_correction = TRUE is only supported for intercept-only (homogeneous) models. ",
-          "The fitted model has a non-constant linear predictor (covariates and/or offset). ",
-          "Either remove covariates/offset or use bias_correction = FALSE."
-        )
+      if (is_intercept_only) {
+        n  <- sum(pw)
+        f2 <- sum(pw[y == 2])   # weight-aware doubletons
+        f3 <- sum(pw[y == 3])   # weight-aware tripletons
+        num  <- f2 * (f2 - 1) * (f2 - 2)                     # falling factorial; may be <= 0 when f2 < 3
+        f0_b <- (2 / 9) * num / ((f3 + 1) * (f3 + 2))        # eq. 16 Poisson hidden count
+        V <- f0_b ^ 2 * (1 + (2 * f2 + 3 * f3) ^ 2 / ((f2 + 1) * (f3 + 1))) / (f2 + f3)
+        return(V)
+      } else {
+        # ---- calibrated covariate variance branch ----
+        # V = B23^2 * delta_term + sum_{i in {2,3}} pw_i * (1 - p_i) * (1 + B23 * h_i)^2
+        # delta_term: conventional f1-term from popVar (unchanged scalars)
+        # h_i = 1 / g(lambda_i),  g = lambda^2/2 + lambda^3/6
+        # p_i = P(Y in {2,3}) = lambda^2*exp(-lambda)/2 + lambda^3*exp(-lambda)/6
+        f2_cnt <- sum(pw[y == 2])
+        f3_cnt <- sum(pw[y == 3])
+        B23    <- (f2_cnt - 1) * (f2_cnt - 2) / f2_cnt ^ 2 *
+                  (f3_cnt ^ 2 / ((f3_cnt + 1) * (f3_cnt + 2)))
+        # Separation guard: if f3==0 or B23 not finite, return finite fallback
+        if (f3_cnt == 0 || !is.finite(B23)) {
+          return(0)
+        }
+        iddx   <- y %in% 2:3
+        lambda <- lambdaLink(eta, inverse = TRUE)
+        Xvlm   <- as.matrix(Xvlm)
+        g_lam  <- lambda ^ 2 / 2 + lambda ^ 3 / 6
+        prob   <- lambda ^ 2 * exp(-lambda) / 2 + lambda ^ 3 * exp(-lambda) / 6
+        h_i    <- 1 / g_lam
+        # delta (f1) term — identical scalars to conventional; scaled by B23^2
+        d_vec  <- t((-lambdaLink(eta[, 1], inverse = TRUE, deriv = 1) * pw *
+          as.numeric((lambda + lambda ^ 2 / 2) /
+            ((lambda ^ 2 / 2 + lambda ^ 3 / 6) ^ 2)))[iddx] %*%
+          Xvlm[iddx, , drop = FALSE])
+        delta_term <- as.numeric(t(d_vec) %*% as.matrix(cov) %*% d_vec)
+        delta_term <- B23 ^ 2 * delta_term
+        # HT term with (1 + B23 * h_i)^2 weight
+        ht_term <- sum((pw * (1 - prob) * (1 + B23 * h_i) ^ 2)[iddx])
+        V <- delta_term + ht_term
+        # Guard: return non-negative finite variance
+        if (!is.finite(V) || V < 0) {
+          V <- 0
+        }
+        return(V)
       }
-      n  <- sum(pw)
-      f2 <- sum(pw[y == 2])   # weight-aware doubletons
-      f3 <- sum(pw[y == 3])   # weight-aware tripletons
-      num  <- f2 * (f2 - 1) * (f2 - 2)                     # falling factorial; may be <= 0 when f2 < 3
-      f0_b <- (2 / 9) * num / ((f3 + 1) * (f3 + 2))        # eq. 16 Poisson hidden count
-      V <- f0_b ^ 2 * (1 + (2 * f2 + 3 * f3) ^ 2 / ((f2 + 1) * (f3 + 1))) / (f2 + f3)
-      return(V)
     }
     # ---- existing conventional code, untouched ----
     iddx <- y %in% 2:3

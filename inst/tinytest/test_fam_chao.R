@@ -161,21 +161,87 @@ expect_true(pop_f2zero$variance > 0)
 V_f2zero <- 105 ^ 2 * (1 + 225 / 16) / 15
 expect_equivalent(pop_f2zero$variance, V_f2zero, tolerance = 0.5)
 
-# Covariate model must error with "intercept-only" message
+# Covariate model now SUCCEEDS (calibrated bias-adjusted estimator)
 set.seed(42)
 chao_bc_cov_data <- data.frame(
   y = c(rep(1L, 30), rep(2L, 20)),
   x = rnorm(50)
 )
-expect_error(
-  estimatePopsize(
+expect_silent(
+  fit_chao_bc_cov <- estimatePopsize(
     formula = y ~ x,
     model = chao(bias_correction = TRUE),
     data = chao_bc_cov_data,
     controlMethod = controlMethod(silent = TRUE)
-  ),
-  pattern = "intercept-only"
+  )
 )
+expect_true(is.finite(fit_chao_bc_cov$populationSize$pointEstimate))
+pop_chao_bc_cov <- popSizeEst(fit_chao_bc_cov)
+expect_true(is.finite(pop_chao_bc_cov$variance))
+expect_true(pop_chao_bc_cov$variance > 0)
+
+# Calibration identity: pointEstimate == n + B12 * S (tol 1e-6)
+chao_bc_cov_fam <- chao(bias_correction = TRUE)
+# Re-use fitted eta to compute S directly
+fit_chao_bc_cov_conv <- estimatePopsize(
+  formula = y ~ x,
+  model = chao(bias_correction = FALSE),
+  data = chao_bc_cov_data,
+  controlMethod = controlMethod(silent = TRUE)
+)
+n_cov  <- nrow(chao_bc_cov_data)
+f1_cov <- sum(chao_bc_cov_data$y == 1)
+f2_cov <- sum(chao_bc_cov_data$y == 2)
+B12_cov <- (f1_cov - 1) / f1_cov * (f2_cov / (f2_cov + 1))
+# conventional hidden sum from bias_correction=FALSE: N_conv - n
+S_cov <- fit_chao_bc_cov_conv$populationSize$pointEstimate - n_cov
+expect_equivalent(
+  fit_chao_bc_cov$populationSize$pointEstimate,
+  n_cov + B12_cov * S_cov,
+  tolerance = 1e-6
+)
+
+# Homogeneity invariant: when eta is constant (all rows equal), pointEst routes to the
+# intercept-only sub-branch and returns the same value regardless of number of eta rows.
+# This tests the dispatch: constant eta => is_intercept_only=TRUE => f-count formula.
+chao_bc_fam2 <- chao(bias_correction = TRUE)
+y_hom  <- c(rep(1L, 30), rep(2L, 20))
+pw_hom <- rep(1, 50)
+# All eta equal => intercept-only path => same as f-count formula
+eta_hom <- matrix(rep(chao_bc_fam2$links[[1]](1.5), 50), ncol = 1)
+N_hom <- chao_bc_fam2$pointEst(pw_hom, eta_hom, contr = FALSE, y = y_hom)
+f0_b_hom <- 0.5 * 30 * 29 / 21   # = 0.5 * f1*(f1-1)/(f2+1)
+expect_equal(N_hom, 50 + f0_b_hom, tolerance = 1e-6)
+
+# contr = TRUE in covariate branch: sum of contributions equals N
+chao_bc_cov2_fam <- chao(bias_correction = TRUE)
+set.seed(7)
+eta_cov2 <- matrix(
+  chao_bc_cov2_fam$links[[1]](
+    c(rep(1.2, 30), rep(2.0, 20))
+  ),
+  ncol = 1
+)
+pw_cov2  <- rep(1, 50)
+y_cov2   <- c(rep(1L, 30), rep(2L, 20))
+N_cov2_scalar <- chao_bc_cov2_fam$pointEst(pw_cov2, eta_cov2, contr = FALSE, y = y_cov2)
+contr_cov2    <- chao_bc_cov2_fam$pointEst(pw_cov2, eta_cov2, contr = TRUE,  y = y_cov2)
+expect_equal(sum(contr_cov2), N_cov2_scalar, tolerance = 1e-10)
+expect_equal(length(contr_cov2), 50L)
+
+# Separation: f2==0 in covariate branch => warning, N=n (hidden count 0), finite variance
+# Direct family call forces the covariate branch (non-constant eta) with no doubletons.
+chao_bc_sep_fam <- chao(bias_correction = TRUE)
+y_sep   <- c(rep(1L, 15))
+pw_sep  <- rep(1, 15)
+# Non-constant eta => covariate branch; f2=0 => separation warning
+eta_sep <- matrix(chao_bc_sep_fam$links[[1]](seq(0.5, 2.0, length.out = 15)), ncol = 1)
+expect_warning(
+  N_sep <- chao_bc_sep_fam$pointEst(pw_sep, eta_sep, contr = FALSE, y = y_sep),
+  pattern = "degenerate or separated"
+)
+expect_true(is.finite(N_sep))
+expect_equal(N_sep, 15, tolerance = 1e-10)
 
 # bias_correction = FALSE (default) is byte-for-byte unchanged:
 # result must exactly match chao() with no argument
